@@ -1,20 +1,40 @@
 # Argo Rollouts canary demo
 
-A small Go app with three image tags: two that work and one that fails. It is
-the base of a local demo of canary releases with Argo Rollouts.
+A local demo of canary releases with Argo Rollouts. It runs on kind with
+rootless podman and uses Argo CD for GitOps with Gitea in the cluster as the git
+remote. A small Go app has three image tags: two that work and one that fails.
 
 ## Requirements
 
-- podman (rootless, cgroups v2), make
+- podman (rootless, cgroups v2), kind, kubectl, make
 
 ## Quick start
 
 ```sh
-make images
+make up
 ```
 
-This builds `demo-app:good-v1`, `demo-app:good-v2` and `demo-app:bad-v1` with
-podman. Go is not needed, the app is built inside the image.
+At the end it prints the URLs and logins:
+
+| Service | URL | Login |
+| --- | --- | --- |
+| Argo CD | <http://localhost:8080> | `admin` / `12345` |
+| Gitea | <http://localhost:3000> | `gitea` / `gitea12345` |
+
+When `kubectl -n argocd get pods` shows all pods Ready, Argo CD is up. To remove
+everything, run `make down`.
+
+## How it fits together
+
+`make up` does this, in order:
+
+1. Creates the kind cluster `rollouts` from `k8s/bootstrap/kind.yaml`.
+2. Builds the three app images with podman and loads them into the node
+   (`make load`). There is no registry, so manifests use
+   `localhost/demo-app:<tag>` with `imagePullPolicy: IfNotPresent`.
+3. Installs Gitea (`k8s/bootstrap/gitea.yaml`) and Argo CD
+   (`k8s/bootstrap/argocd/`), then creates the Gitea admin user.
+4. Waits for Argo CD.
 
 ## The demo app
 
@@ -36,12 +56,22 @@ Version and mode are set at build time:
 
 ```text
 app/                  Go app and Containerfile
-Makefile              images
+k8s/bootstrap/        kind config, Gitea, Argo CD install
+Makefile              up, down, images, load
 ```
+
+## Ports
+
+From `k8s/bootstrap/kind.yaml`, bound to 127.0.0.1:
+
+| Host port | Node port | What |
+| --- | --- | --- |
+| 3000 | 30300 | Gitea |
+| 8080 | 30080 | Argo CD |
+| 8000 | 30000 | Traefik, not installed yet |
 
 ## Coming next
 
-- A kind cluster with Gitea and Argo CD
 - App-of-apps with Gateway API and Traefik
 - VictoriaMetrics scraping annotated pods
 - Argo Rollouts with the Gateway API plugin
