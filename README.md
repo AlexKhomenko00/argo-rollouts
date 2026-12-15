@@ -50,6 +50,7 @@ Application (app-of-apps). Argo CD polls git every 15s.
 | `gateway-api` | Gateway API standard CRDs, `v1.7.0` | -2 |
 | `traefik` | Traefik chart `43.1.0` with a Gateway, NodePort 30000 | -1 |
 | `victoria-metrics` | VictoriaMetrics single-node chart `0.53.0`, NodePort 30428 | -1 |
+| `argo-rollouts` | Argo Rollouts chart `2.44.1` with the Gateway API plugin `v0.18.0` | -1 |
 
 - Waves order the sync: CRDs first, then the Gateway.
   Argo CD does not check child Application health by default, so
@@ -59,6 +60,9 @@ Application (app-of-apps). Argo CD polls git every 15s.
 - VictoriaMetrics scrapes every pod annotated `prometheus.io/scrape: "true"`
   every 5s, on the port from `prometheus.io/port`, and keeps pod labels so
   canary pods can be told apart later.
+- Argo Rollouts adds the `Rollout` resource. Its Gateway API plugin
+  (`argoproj-labs/gatewayAPI`, linux-arm64 binary) edits the backend weights of
+  an HTTPRoute. Nothing uses it yet.
 
 ## The demo app
 
@@ -98,7 +102,6 @@ From `k8s/bootstrap/kind.yaml`, bound to 127.0.0.1:
 
 ## Coming next
 
-- Argo Rollouts with the Gateway API plugin
 - The demo app as a canary Rollout, released from a separate Gitea repo
 - Fortio to generate load
 - An AnalysisTemplate that checks the error rate in VictoriaMetrics
