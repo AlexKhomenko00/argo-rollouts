@@ -4,6 +4,7 @@ CLUSTER = rollouts
 TAGS = good-v1 good-v2 bad-v1
 GITEA_USER = gitea
 GITEA_PASSWORD = gitea12345
+GITEA = http://$(GITEA_USER):$(GITEA_PASSWORD)@localhost:3000/$(GITEA_USER)
 
 .PHONY: up down images load
 
@@ -14,7 +15,9 @@ up:
 	kubectl apply --server-side -k k8s/bootstrap/argocd/
 	kubectl -n gitea rollout status deploy/gitea --timeout=300s
 	kubectl -n gitea exec deploy/gitea -- gitea admin user create --admin --username $(GITEA_USER) --password $(GITEA_PASSWORD) --email $(GITEA_USER)@example.com --must-change-password=false
+	git push $(GITEA)/argo-rollouts.git HEAD:main
 	kubectl -n argocd rollout status deploy,statefulset --timeout=300s
+	kubectl apply -f k8s/bootstrap/root.yaml
 	@echo "Argo CD:         http://localhost:8080 (admin / 12345)"
 	@echo "Gitea:           http://localhost:3000 ($(GITEA_USER) / $(GITEA_PASSWORD))"
 
