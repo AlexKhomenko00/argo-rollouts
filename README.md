@@ -55,6 +55,7 @@ shows up within seconds.
 | `victoria-metrics` | VictoriaMetrics single-node chart `0.53.0`, NodePort 30428 | -1 |
 | `argo-rollouts` | Argo Rollouts chart `2.44.1` with the Gateway API plugin `v0.18.0` | -1 |
 | `demo-app` | The Gitea `releases` repo, which renders `k8s/demo-app`, into namespace `demo` | 0 |
+| `fortio` | Fortio `1.77.0`, constant load on the demo app, into namespace `load` | 1 |
 
 - Waves order the sync: CRDs first, then the Gateway, then the app's
   HTTPRoute. Argo CD does not check child Application health by default, so
@@ -64,6 +65,8 @@ shows up within seconds.
 - VictoriaMetrics scrapes every pod annotated `prometheus.io/scrape: "true"`
   every 5s, on the port from `prometheus.io/port`, and keeps pod labels so
   canary pods can be told apart later.
+- Fortio sends 10 requests per second through `http://traefik.traefik.svc`, so
+  the canary weights apply and the canary always has requests to measure.
 
 ## Canary releases
 
@@ -132,6 +135,7 @@ app/                  Go app and Containerfile
 k8s/bootstrap/        kind config, Gitea, Argo CD install, root Application
 k8s/applications/     child Applications
 k8s/demo-app/         Rollout, Services, HTTPRoute
+k8s/fortio/           Fortio load generator
 k8s/releases/         Seed for the Gitea releases repo (image tag)
 Makefile              up, down, release, images, load
 ```
@@ -149,7 +153,6 @@ From `k8s/bootstrap/kind.yaml`, bound to 127.0.0.1:
 
 ## Coming next
 
-- Fortio to generate load
 - An AnalysisTemplate that checks the error rate in VictoriaMetrics
 - Failure demo: release `bad-v1`, the canary aborts, traffic goes back to
   stable, and Argo CD shows Synced and Degraded until git is fixed

@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fortio
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: http://gitea.gitea.svc:3000/gitea/argo-rollouts.git
+    targetRevision: main
+    path: k8s/fortio
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: load
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
