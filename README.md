@@ -5,6 +5,37 @@ rootless podman, uses Argo CD for GitOps with Gitea in the cluster as the git
 remote, and Traefik (Gateway API) for ingress. A small Go app has three image
 tags: two that work and one that fails.
 
+## How it works
+
+```text
+┌─ Kubernetes cluster ─────────────────────────────────────────────────┐
+│ ┌──────────────────────┐                                             │
+│ │ Gitea                │  stands in for GitHub/GitLab                │
+│ │ argo-rollouts +      │                                             │
+│ │ releases repos       │                                             │
+│ └──────────┬───────────┘                                             │
+│            │ poll                                                    │
+│ ┌──────────▼───────────┐  sync   ┌───────────────────────┐           │
+│ │ Argo CD              ├────────▶│ Argo Rollouts         │           │
+│ └──────────────────────┘         │ + Gateway API plugin  │           │
+│                                  └──┬─────────────────┬──┘           │
+│                       sets weights  │                 │ query        │
+│ ┌──────────┐   ┌───────────┐   ┌────▼─────────┐   ┌───▼──────────┐   │
+│ │ Fortio   ├──▶│ Traefik   ├──▶│ HTTPRoute    │   │ Victoria-    │   │
+│ │ stands in│   │ (Gateway) │   └──┬────────┬──┘   │ Metrics      │   │
+│ │ for users│   └───────────┘  80% │        │ 20%  └───▲──────────┘   │
+│ └──────────┘           ┌──────────▼─┐  ┌───▼────────┐ │ scrape       │
+│                        │ stable pods│  │ canary pods├─┘              │
+│                        └────────────┘  └────────────┘                │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+- Argo CD keeps the cluster in sync with git; a release is a commit to the
+  `releases` repo.
+- Argo Rollouts runs the canary: it moves traffic with HTTPRoute weights and
+  aborts if the canary's error rate in VictoriaMetrics is too high.
+- Gitea and Fortio run in the cluster only to keep the demo self-contained.
+
 ## Requirements
 
 - podman (rootless, cgroups v2), kind, kubectl, make
@@ -64,14 +95,15 @@ shows up within seconds.
 - Traefik access logs are on: `kubectl -n traefik logs deploy/traefik -f`.
 - VictoriaMetrics scrapes every pod annotated `prometheus.io/scrape: "true"`
   every 5s, on the port from `prometheus.io/port`, and keeps pod labels so
-  canary pods can be told apart later.
+  canary pods can be told apart. Queries see data after 5s instead of 30s
+  (`search.latencyOffset`).
 - Fortio sends 10 requests per second through `http://traefik.traefik.svc`, so
   the canary weights apply and the canary always has requests to measure.
 
 ## Canary releases
 
 The app is an Argo Rollouts `Rollout` (`k8s/demo-app/rollout.yaml`): 20% of
-traffic, pause 30s, 50%, pause 30s, then 100%. The Services `demo-app-stable`
+traffic, pause 60s, 50%, pause 60s, then 100%. The Services `demo-app-stable`
 and `demo-app-canary` point at the old and the new pods.
 
 The Gateway API plugin (`argoproj-labs/gatewayAPI`, linux-arm64 binary) edits
@@ -80,15 +112,24 @@ weights change at runtime, the `demo-app` Application ignores
 `/spec/rules/0/backendRefs` (`ignoreDifferences` with
 `RespectIgnoreDifferences=true`). Otherwise self-heal would revert the plugin.
 
-Watch a release:
+### Analysis
 
-```sh
-make release TAG=good-v2
-kubectl -n demo get rollout demo-app -w
+After the first `setWeight`, a background analysis runs for the rest of the
+update. The AnalysisTemplate `error-rate` (`k8s/demo-app/analysis-template.yaml`)
+queries VictoriaMetrics every 10s, starting 30s in so the new pods have been
+scraped. The query is the share of 5xx responses among requests served by the
+canary pods only (`rollouts_pod_template_hash`), over the last 30s:
+
+```text
+(sum(rate(http_requests_total{code=~"5..",rollouts_pod_template_hash="<hash>"}[30s])) or vector(0))
+  / sum(rate(http_requests_total{rollouts_pod_template_hash="<hash>"}[30s]))
 ```
 
-The canary goes to 20%, 50%, then 100%, and the Rollout is Healthy. Run
-`curl localhost:8000` in a loop, or follow the Traefik logs, to see the split.
+- A measurement passes below 5% errors.
+- Two failed measurements (`failureLimit: 1`) fail the analysis. The Rollout
+  aborts, traffic goes back to the stable pods, and the Rollout is Degraded.
+  Argo CD shows `demo-app` as Synced and Degraded, because `releases` still
+  has the bad tag.
 
 ## The demo app
 
@@ -128,13 +169,36 @@ kubectl -n argocd annotate application demo-app \
   argocd.argoproj.io/refresh=hard --overwrite
 ```
 
+## Demo walkthrough
+
+Start from a healthy `good-v1`. Release a good version and watch it:
+
+```sh
+make release TAG=good-v2
+kubectl -n demo get rollout demo-app -w
+```
+
+The canary goes to 20%, 50%, then 100%, and the Rollout is Healthy. Run
+`curl localhost:8000` in a loop, or follow the Traefik logs, to see the split.
+Now release the bad one:
+
+```sh
+make release TAG=bad-v1
+kubectl -n demo get rollout demo-app -w
+kubectl -n demo get analysisrun
+```
+
+About 40s after the canary starts, the AnalysisRun fails and the Rollout
+aborts. Traffic is back on `good-v2`. `kubectl -n demo describe analysisrun`
+shows why. To fix it, run `make release TAG=good-v2` again.
+
 ## Repo layout
 
 ```text
 app/                  Go app and Containerfile
 k8s/bootstrap/        kind config, Gitea, Argo CD install, root Application
 k8s/applications/     child Applications
-k8s/demo-app/         Rollout, Services, HTTPRoute
+k8s/demo-app/         Rollout, AnalysisTemplate, Services, HTTPRoute
 k8s/fortio/           Fortio load generator
 k8s/releases/         Seed for the Gitea releases repo (image tag)
 Makefile              up, down, release, images, load
@@ -150,9 +214,3 @@ From `k8s/bootstrap/kind.yaml`, bound to 127.0.0.1:
 | 8080 | 30080 | Argo CD |
 | 8000 | 30000 | Traefik, serving the demo app |
 | 8428 | 30428 | VictoriaMetrics |
-
-## Coming next
-
-- An AnalysisTemplate that checks the error rate in VictoriaMetrics
-- Failure demo: release `bad-v1`, the canary aborts, traffic goes back to
-  stable, and Argo CD shows Synced and Degraded until git is fixed

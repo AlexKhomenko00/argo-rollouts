@@ -16,13 +16,21 @@ spec:
           argoproj-labs/gatewayAPI:
             httpRoute: demo-app
             namespace: demo
+      analysis:
+        startingStep: 1
+        templates:
+          - templateName: error-rate
+        args:
+          - name: canary-hash
+            valueFrom:
+              podTemplateHashValue: Latest
       steps:
         - setWeight: 20
         - pause:
-            duration: 30s
+            duration: 60s
         - setWeight: 50
         - pause:
-            duration: 30s
+            duration: 60s
   template:
     metadata:
       annotations:

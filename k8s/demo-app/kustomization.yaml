@@ -4,3 +4,4 @@ resources:
   - rollout.yaml
   - service.yaml
   - httproute.yaml
+  - analysis-template.yaml

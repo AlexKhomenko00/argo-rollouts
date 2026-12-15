@@ -17,6 +17,8 @@ spec:
           create: true
         server:
           retentionPeriod: 1d
+          extraArgs:
+            search.latencyOffset: 5s
           persistentVolume:
             size: 1Gi
           resources:

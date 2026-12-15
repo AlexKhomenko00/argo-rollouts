@@ -1,0 +1,19 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: error-rate
+spec:
+  args:
+    - name: canary-hash
+  metrics:
+    - name: error-rate
+      interval: 10s
+      initialDelay: 30s
+      failureLimit: 1
+      successCondition: len(result) > 0 && !isNaN(result[0]) && result[0] < 0.05
+      provider:
+        prometheus:
+          address: http://victoria-metrics-victoria-metrics-single-server.monitoring.svc:8428
+          query: >-
+            (sum(rate(http_requests_total{code=~"5..",rollouts_pod_template_hash="{{args.canary-hash}}"}[30s])) or vector(0))
+            / sum(rate(http_requests_total{rollouts_pod_template_hash="{{args.canary-hash}}"}[30s]))
