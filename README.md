@@ -21,6 +21,7 @@ At the end it prints the URLs and logins:
 | --- | --- | --- |
 | Argo CD | <http://localhost:8080> | `admin` / `12345` |
 | Gitea | <http://localhost:3000> | `gitea` / `gitea12345` |
+| VictoriaMetrics | <http://localhost:8428/vmui> | |
 
 When `kubectl -n argocd get applications` shows Synced and Healthy, the
 cluster is ready. To remove everything, run `make down`.
@@ -48,12 +49,16 @@ Application (app-of-apps). Argo CD polls git every 15s.
 | --- | --- | --- |
 | `gateway-api` | Gateway API standard CRDs, `v1.7.0` | -2 |
 | `traefik` | Traefik chart `43.1.0` with a Gateway, NodePort 30000 | -1 |
+| `victoria-metrics` | VictoriaMetrics single-node chart `0.53.0`, NodePort 30428 | -1 |
 
 - Waves order the sync: CRDs first, then the Gateway.
   Argo CD does not check child Application health by default, so
   `k8s/bootstrap/argocd/` patches `argocd-cm` with the health check from the
   Argo CD docs.
 - Traefik access logs are on: `kubectl -n traefik logs deploy/traefik -f`.
+- VictoriaMetrics scrapes every pod annotated `prometheus.io/scrape: "true"`
+  every 5s, on the port from `prometheus.io/port`, and keeps pod labels so
+  canary pods can be told apart later.
 
 ## The demo app
 
@@ -89,10 +94,10 @@ From `k8s/bootstrap/kind.yaml`, bound to 127.0.0.1:
 | 3000 | 30300 | Gitea |
 | 8080 | 30080 | Argo CD |
 | 8000 | 30000 | Traefik |
+| 8428 | 30428 | VictoriaMetrics |
 
 ## Coming next
 
-- VictoriaMetrics scraping annotated pods
 - Argo Rollouts with the Gateway API plugin
 - The demo app as a canary Rollout, released from a separate Gitea repo
 - Fortio to generate load

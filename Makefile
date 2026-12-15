@@ -20,6 +20,7 @@ up:
 	kubectl apply -f k8s/bootstrap/root.yaml
 	@echo "Argo CD:         http://localhost:8080 (admin / 12345)"
 	@echo "Gitea:           http://localhost:3000 ($(GITEA_USER) / $(GITEA_PASSWORD))"
+	@echo "VictoriaMetrics: http://localhost:8428/vmui"
 
 down:
 	kind delete cluster --name $(CLUSTER)

@@ -14,3 +14,6 @@ nodes:
       - containerPort: 30000
         hostPort: 8000
         listenAddress: 127.0.0.1
+      - containerPort: 30428
+        hostPort: 8428
+        listenAddress: 127.0.0.1
